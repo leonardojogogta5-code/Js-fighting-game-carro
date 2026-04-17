@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Horizonte Surreal - 8K Feel</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; }
+        body { background: #001529; font-family: 'Segoe UI', sans-serif; overflow: hidden; position: fixed; width: 100%; height: 100%; }
+
+        /* Container Principal */
+        #game-wrapper { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+        /* Canvas */
+        canvas { display: block; width: 100%; height: 100%; z-index: 1; }
+
+        /* HUD */
+        #hud { position: absolute; top: 20px; left: 20px; color: white; z-index: 10; pointer-events: none; text-shadow: 2px 2px #000; }
+        #hud b { font-size: 28px; color: #00e6ff; }
+
+        /* Controles Mobile */
+        .controls { position: absolute; bottom: 0; width: 100%; height: 30%; display: flex; z-index: 20; }
+        .btn { flex: 1; height: 100%; -webkit-tap-highlight-color: transparent; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 20px; color: rgba(255,255,255,0.2); font-size: 40px; }
+
+        /* Game Over */
+        #overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,21,41,0.9); z-index: 100; display: none; flex-direction: column; align-items: center; justify-content: center; color: white; text-align: center; backdrop-filter: blur(8px); }
+        button#retry { margin-top: 20px; padding: 15px 50px; font-size: 18px; border-radius: 50px; border: none; background: #0077ff; color: white; font-weight: bold; box-shadow: 0 0 20px #0077ff; }
+    </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+    <div id="hud">
+        <p>COSTA AZUL 8K</p>
+        <b id="score">0m</b>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="controls">
+        <div class="btn" id="leftBtn">◀</div>
+        <div class="btn" id="rightBtn">▶</div>
+    </div>
+
+    <div id="overlay">
+        <h1 style="font-size: 40px;">PROVA ENCERRADA</h1>
+        <p id="final-score"></p>
+        <button id="retry" onclick="restart()">RECOMEÇAR</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const scoreEl = document.getElementById("score");
+const overlay = document.getElementById("overlay");
+
+let width, height, player, rivals, scenery, stars, score, speed, gameActive;
+const numLanes = 3;
+
+function init() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+    
+    gameActive = true;
+    score = 0;
+    speed = 8;
+    rivals = [];
+    scenery = [];
+    stars = [];
+
+    // Gerar Estrelas para o Céu Azul
+    for(let i=0; i<100; i++) {
+        stars.push({x: Math.random() * width, y: Math.random() * height, s: Math.random() * 2});
+    }
+    
+    player = {
+        w: width * 0.12,
+        h: width * 0.22,
+        lane: 1,
+        x: 0,
+        y: height * 0.75,
+        targetX: 0
+    };
+    updatePlayerPos();
+    player.x = player.targetX;
+    
+    overlay.style.display = 'none';
+    requestAnimationFrame(loop);
+}
+
+function updatePlayerPos() {
+    const roadWidth = width * 0.7;
+    const startX = (width - roadWidth) / 2;
+    const laneWidth = roadWidth / numLanes;
+    player.targetX = startX + (player.lane * laneWidth) + (laneWidth / 2) - (player.w / 2);
+}
+
+function spawnScenery() {
+    const isLeft = Math.random() > 0.5;
+    const type = Math.random() > 0.4 ? 'casa' : 'arvore';
+    scenery.push({
+        x: isLeft ? Math.random() * (width * 0.1) : width - (Math.random() * (width * 0.1) + 40),
+        y: -100,
+        type: type,
+        size: 40 + Math.random() * 40
+    });
+}
+
+function drawScenery(obj) {
+    if(obj.type === 'casa') {
+        ctx.fillStyle = "#e0e0e0";
+        ctx.fillRect(obj.x, obj.y, obj.size, obj.size);
+        ctx.fillStyle = "#8b4513"; // Telhado
+        ctx.beginPath();
+        ctx.moveTo(obj.x, obj.y);
+        ctx.lineTo(obj.x + obj.size/2, obj.y - 20);
+        ctx.lineTo(obj.x + obj.size, obj.y);
+        ctx.fill();
+    } else {
+        ctx.fillStyle = "#3e2723"; // Tronco
+        ctx.fillRect(obj.x + obj.size/2 - 5, obj.y, 10, obj.size);
+        ctx.fillStyle = "#2e7d32"; // Folhas
+        ctx.beginPath();
+        ctx.arc(obj.x + obj.size/2, obj.y, obj.size/1.5, 0, Math.PI*2);
+        ctx.fill();
+    }
+}
+
+function loop() {
+    if(!gameActive) return;
+
+    // 1. DESENHAR CÉU ESTRELADO AZUL (DIA)
+    let grd = ctx.createLinearGradient(0, 0, 0, height);
+    grd.addColorStop(0, "#004e92"); // Azul Royal
+    grd.addColorStop(1, "#000428"); // Azul Profundo
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, width, height);
+
+    // Estrelas brilhando de dia
+    ctx.fillStyle = "white";
+    stars.forEach(s => {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.s, 0, Math.PI*2);
+        ctx.fill();
+    });
+
+    // 2. DESENHAR PISTA (ASPHALT)
+    const roadWidth = width * 0.7;
+    const startX = (width - roadWidth) / 2;
+    ctx.fillStyle = "#212121";
+    ctx.fillRect(startX, 0, roadWidth, height);
+
+    // Linhas da estrada
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.setLineDash([30, 50]);
+    ctx.lineDashOffset = -score * 2;
+    ctx.beginPath();
+    ctx.moveTo(startX + roadWidth/3, 0); ctx.lineTo(startX + roadWidth/3, height);
+    ctx.moveTo(startX + (roadWidth/3)*2, 0); ctx.lineTo(startX + (roadWidth/3)*2, height);
+    ctx.stroke();
+
+    // 3. CENÁRIO (CASAS E ÁRVORES)
+    if(Math.random() < 0.05) spawnScenery();
+    scenery.forEach((obj, i) => {
+        obj.y += speed;
+        drawScenery(obj);
+        if(obj.y > height) scenery.splice(i, 1);
+    });
+
+    // 4. JOGADOR (LUCAS)
+    player.x += (player.targetX - player.x) * 0.15;
+    // Carro azul neon
+    ctx.fillStyle = "#0077ff";
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#0077ff";
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+    ctx.shadowBlur = 0; // Reset shadow
+    // Detalhes laranja
+    ctx.fillStyle = "#ff6d00";
+    ctx.fillRect(player.x + 5, player.y + 5, player.w - 10, 10);
+
+    // 5. RIVAIS
+    if(Math.random() < 0.02) {
+        const lane = Math.floor(Math.random() * numLanes);
+        const laneWidth = roadWidth / numLanes;
+        rivals.push({
+            x: startX + (lane * laneWidth) + (laneWidth/2) - (player.w/2),
+            y: -player.h,
+            color: Math.random() > 0.5 ? '#ff1744' : '#b0bec5'
+        });
+    }
+
+    rivals.forEach((riv, i) => {
+        riv.y += speed * 0.8;
+        ctx.fillStyle = riv.color;
+        ctx.fillRect(riv.x, riv.y, player.w, player.h);
+
+        // Colisão
+        if (player.x < riv.x + player.w && player.x + player.w > riv.x &&
+            player.y < riv.y + player.h && player.y + player.h > riv.y) {
+            gameActive = false;
+            document.getElementById("final-score").innerText = "Você percorreu " + Math.floor(score) + " metros";
+            overlay.style.display = 'flex';
+        }
+        if(riv.y > height) rivals.splice(i, 1);
+    });
+
+    score += speed / 10;
+    speed += 0.001;
+    scoreEl.innerText = Math.floor(score) + "m";
+
+    requestAnimationFrame(loop);
+}
+
+// Controles Mobile
+document.getElementById("leftBtn").addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    if(player.lane > 0) player.lane--;
+    updatePlayerPos();
+});
+document.getElementById("rightBtn").addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    if(player.lane < numLanes - 1) player.lane++;
+    updatePlayerPos();
+});
+
+function restart() { init(); }
+window.onload = init;
+window.onresize = updatePlayerPos;
+</script>
+</body>
+</html>
